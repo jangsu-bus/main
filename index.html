@@ -175,7 +175,7 @@
     <h2 style="margin-top:14px">출처</h2>
     <p>시간표: 장수공용터미널·장계터미널 게시 시간표 (<span id="updated"></span>)<br>
     정류장·노선: 국토교통부 버스정보(TAGO), 공공데이터포털<br>
-    도로 경로: OSRM · 지도: OpenStreetMap, CARTO</p>
+    도로 경로: OSRM · 지도: OpenStreetMap<span id="cartoCredit"></span></p>
   </div>
 </div>
 
@@ -187,6 +187,7 @@ const UPDATED = "2026년 12월 기준";
 const DIRECT_MINUTES = 15;      // 직행 장수↔장계 소요 시간
 const LOCAL_KMH = 30;           // 완행 평균 속도 (예상 시각 계산용)
 const TRANSFER_MIN = 3;         // 최소 환승 시간
+const CARTO_KEY = "";          // carto.com/basemaps/apikey 에서 받은 무료 키 (비우면 OpenStreetMap 지도 사용)
 const REPORT_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSco4-EjqkMB3CXN89qa9_3GnI0s205tpl3aT2Ea360edYJHTw/viewform";
 
 const BOARDS = [
@@ -1094,6 +1095,7 @@ function render() {
 document.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => selectBoard(BOARDS.find((b) => b.from === el.dataset.from).id)));
 document.querySelectorAll("#filters .chip").forEach((el) => el.addEventListener("click", () => { filter = el.dataset.filter; render(); }));
 $("#updated").textContent = UPDATED;
+if (CARTO_KEY) $("#cartoCredit").textContent = ", CARTO";
 $("#report").innerHTML = REPORT_FORM_URL ? `이용 의견 및 오류 제보: <a href="${REPORT_FORM_URL}" target="_blank" rel="noopener">설문 참여하기</a>` : "";
 render();
 setInterval(render, 30000);
@@ -1105,7 +1107,20 @@ let map = null, layers = [];
 if (typeof L !== "undefined") {
   map = L.map("map", { scrollWheelZoom: false, zoomSnap: 0.25, zoomControl: false });
   L.control.zoom({ position: "bottomleft" }).addTo(map);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", { maxZoom: 18, subdomains: "abcd", attribution: "&copy; OpenStreetMap &copy; CARTO" }).addTo(map);
+  // 배경 지도: CARTO → 안 되면(키 요구·차단 등) OpenStreetMap 기본 지도로 자동 전환
+  const TILES = [
+    ["https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap" }],
+  ];
+  // CARTO 키가 있으면 깔끔한 CARTO 지도를 먼저 사용 (키 없이 쓰면 'API key required' 워터마크가 찍힘)
+  if (CARTO_KEY) TILES.unshift([`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${CARTO_KEY}`, { maxZoom: 18, attribution: "&copy; OpenStreetMap &copy; CARTO" }]);
+  let tileIdx = 0, tileErr = 0, tileLayer = null;
+  function useTiles(i) {
+    if (tileLayer) map.removeLayer(tileLayer);
+    tileIdx = i; tileErr = 0;
+    tileLayer = L.tileLayer(...TILES[i]).addTo(map);
+    tileLayer.on("tileerror", () => { if (++tileErr >= 3 && tileIdx < TILES.length - 1) useTiles(tileIdx + 1); });
+  }
+  useTiles(0);
 } else { document.getElementById("mapbox").style.display = "none"; }
 
 function add(l) { layers.push(l.addTo(map)); return l; }
