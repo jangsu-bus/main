@@ -226,7 +226,8 @@
   .otop .tags { margin-left:auto; display:flex; gap:4px; flex-wrap:wrap; }
   .tg { font-size:12px; font-weight:800; padding:2px 7px; border-radius:6px; background:#eef0f3; color:#4e5968; }
   .tg.fast { background:#e8f0fd; color:var(--accent); } .tg.nowalk { background:#e7f6ec; color:#15803d; } .tg.tightg { background:#fde68a; color:#92400e; }
-  html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }   /* 아이폰이 글자를 멋대로 키우지 않게 */
+  html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+  button, a, input, label { touch-action:manipulation; -webkit-tap-highlight-color:rgba(0,0,0,.06); }   /* 두 번 눌러 확대 대기 없애기 → 바로 눌림 */   /* 아이폰이 글자를 멋대로 키우지 않게 */
   .opt > .otop, .opt > .bar, .opt > .lines { width:100%; box-sizing:border-box; align-self:stretch; }   /* 아이폰 사파리: 버튼 안 세로 배치에서 폭이 줄어드는 문제 */
   .bar { display:flex; flex-wrap:nowrap; height:20px; border-radius:10px; overflow:hidden; font-size:11px; font-weight:800; color:#fff; }
   .bar span + span { border-left:2px solid #fff; }
@@ -339,6 +340,7 @@
       <h2 id="newsTitle">업데이트 소식</h2>
       <ul style="margin:0 0 18px;padding-left:18px;line-height:1.6">
         <li><b>12월 16일</b> · 장계에서 경남으로 가는 시외버스를 넣었습니다. 서상·안의·거창·함양·수동·생초·산청·원지·진주에서 타고 내릴 수 있습니다. 계북·번암에 서는 시외버스도 넣었습니다. 대구 가는 버스는 전주에서 출발해 진안·천천·장계를 거쳐 가는 것으로 고쳤습니다. 광주 가는 버스와 전주↔무주 버스도 장계·장수를 지나가는 한 대의 버스로 이어 붙여, 갈아타지 않고 한 번에 가는 경로가 나옵니다. 무주 설천·구천동도 고를 수 있습니다. 아이폰에서 경로 막대(완행·기다림·도보 등)가 찌그러져 보이던 문제도 고쳤습니다.</li>
+        <li><b>12월 16일</b> · 휴대폰에서 버튼이 한 번에 잘 눌리지 않던 문제를 고쳤습니다.</li>
         <li><b>12월 16일</b> · 검색창 왼쪽에 뒤로 가기 버튼을 넣었습니다. 처음 화면에서는 보이지 않습니다.</li>
         <li><b>12월 16일</b> · '자주 가는 곳' 대신 '최근 경로'가 나옵니다. 한 번 찾은 경로를 누르면 바로 다시 볼 수 있고, ×로 지울 수 있습니다. 정류장 고르는 화면의 '즐겨찾기 편집'으로 자주 쓰는 정류장을 맨 위에 모아 둘 수도 있습니다. 이 기록은 내 휴대폰에만 저장됩니다.</li>
         <li><b>12월 16일</b> · 장계와 무주를 오가는 시외버스가 안성터미널에도 서도록 넣었습니다. 안성에서 출발·도착하는 경로가 훨씬 많아졌습니다. 또 더 볼 경로가 없을 때는 '이후 경로 모두 보기' 버튼이 나오지 않습니다.</li>
@@ -1306,7 +1308,7 @@ $("#jamo").addEventListener("click", (e) => {
 $("#sheetQ").addEventListener("input", () => { $("#sheetBody").innerHTML = sheetHTML($("#sheetQ").value.trim()); });
 $("#sheetBody").addEventListener("click", (e) => {
   const n = e.target.closest("button[data-n]"); if (!n || n.disabled) return;
-  if (performance.now() - sheetOpenedAt < 350) return;   // 화면이 바뀐 직후 손가락 터치가 한 번 더 들어가는 것 무시
+  if (performance.now() - sheetOpenedAt < 250) return;   // 화면이 바뀐 직후 손가락 터치가 한 번 더 들어가는 것 무시
   if (favEdit) { toggleFav(n.dataset.n); setFavEdit(true); return; }   // 편집 중에는 고르지 않고 별만 바꿈
   setField(pickTarget, n.dataset.n);
   if (pickTarget === "from" && $("#to").value === n.dataset.n) setField("to", "");   // 도착과 같은 곳을 출발로 고르면 도착을 다시 고르게
@@ -1402,13 +1404,14 @@ let sheetState = "mid";
   // 처음 위치
   if (!wide()) { panel.classList.add("compact"); vis = goal = natural(); paint(); settle("mid"); }
 
-  let y0 = null, vis0 = 0, dragging = false, fromGrab = false, hist = [], justDragged = 0;
-  const start = (y, g) => { if (wide()) return; y0 = y; fromGrab = g; dragging = false; hist = [[y, performance.now()]]; };
-  const move = (y, e) => {
+  let y0 = null, x0 = 0, vis0 = 0, dragging = false, fromGrab = false, hist = [], justDragged = 0;
+  const start = (y, g, x = 0) => { if (wide()) return; y0 = y; x0 = x; fromGrab = g; dragging = false; hist = [[y, performance.now()]]; };
+  const move = (y, e, x = 0) => {
     if (y0 === null) return;
     const dy = y - y0;
     if (!dragging) {
-      if (Math.abs(dy) < 6) return;
+      // 손가락이 조금 흔들린 정도(12px 미만)나 옆으로 더 많이 움직인 건 '누르기'로 둠 → 버튼이 잘 눌리게
+      if (Math.abs(dy) < (fromGrab ? 6 : 12) || Math.abs(dy) < Math.abs(x - x0)) return;
       const ok = fromGrab || (dy > 0 && panel.scrollTop <= 0) || (dy < 0 && sheetState !== "full");
       if (!ok) { y0 = null; return; }                                  // 꽉 찬 상태의 안쪽 스크롤은 그대로
       dragging = true; cancelAnimationFrame(raf); y0 = y; vis0 = vis;
@@ -1432,11 +1435,11 @@ let sheetState = "mid";
     ["min", "mid", "full"].forEach((k) => { if (Math.abs(d[k] - proj) < Math.abs(d[best] - proj)) best = k; });
     springTo(best, v);
   };
-  panel.addEventListener("touchstart", (e) => { if (e.touches.length > 1) return; start(e.touches[0].clientY, !!e.target.closest("#grab")); }, { passive: true });
-  panel.addEventListener("touchmove", (e) => move(e.touches[0].clientY, e), { passive: false });
+  panel.addEventListener("touchstart", (e) => { if (e.touches.length > 1) return; start(e.touches[0].clientY, !!e.target.closest("#grab"), e.touches[0].clientX); }, { passive: true });
+  panel.addEventListener("touchmove", (e) => move(e.touches[0].clientY, e, e.touches[0].clientX), { passive: false });
   panel.addEventListener("touchend", finish); panel.addEventListener("touchcancel", finish);
   grab.addEventListener("mousedown", (e) => { start(e.clientY, true); const mm = (ev) => move(ev.clientY, ev), mu = () => { removeEventListener("mousemove", mm); removeEventListener("mouseup", mu); finish(); }; addEventListener("mousemove", mm); addEventListener("mouseup", mu); });
-  panel.addEventListener("click", (e) => { if (performance.now() - justDragged < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
+  panel.addEventListener("click", (e) => { if (performance.now() - justDragged < 250) { e.stopPropagation(); e.preventDefault(); } }, true);
 })();
 window.addEventListener("popstate", (e) => { const v = (e.state && e.state.view) || "home"; if (v !== view) setView(v, false); });
 document.querySelectorAll(".tabbar button").forEach((b) => b.addEventListener("click", () => {
