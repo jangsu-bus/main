@@ -1059,6 +1059,36 @@ TRIPS.forEach((tr) => {   // 같은 버스를 두 번 세지 않도록: 시외�
   const a = tr.stops[0], b = tr.stops[tr.stops.length - 1];
   if (TRIPS.some((c) => c.ic && c.stops.some((s, j) => s.n === a.n && Math.abs(s.tm - a.tm) < 1 && c.stops.slice(j + 1).some((z) => z.n === b.n)))) tr.x = true;
 });
+/* 한쪽 방향에만 정류장이 있는 곳: 버스가 반대 방향으로 그 앞(80m 안)을 먼저 지나가면 거기서도 타고 내릴 수 있게 함.
+   (예: 장척 정류장은 돌아오는 길에만 있어, 그대로 두면 진안까지 갔다 오는 1시간 넘는 경로가 나옴) */
+const ROADCUM = {};
+const cumOf = (p) => ROADCUM[p.id] || (ROADCUM[p.id] = p.road.reduce((c, pt, i) => (c.push(i ? c[i - 1] + geo(p.road[i - 1], pt) : 0), c), []));
+const PASSBY = {};
+PLAN.patterns.forEach((p) => {
+  if (!p.road || p.road.length < 2 || p.id.startsWith("D-")) return;
+  const c = cumOf(p), list = [];
+  p.stops.forEach((st, j) => {
+    if (st.r == null || p.stops.slice(0, j).some((x) => x.n === st.n)) return;
+    let best = -1, bd = 1e9;
+    for (let q = 0; q < st.r; q++) { const d = geo(p.road[q], st.ll); if (d < bd) { bd = d; best = q; } }
+    if (best >= 0 && bd < 80 && c[st.r] - c[best] > 3000) list.push({ n: st.n, q: best, j });
+  });
+  if (list.length) PASSBY[p.id] = list;
+});
+const rOf = (p, x) => x.r ?? p.stops[x.k].r;
+let PASSCOUNT = 0;
+TRIPS.forEach((tr) => {
+  if (tr.ic || tr.k === "직행" || !PASSBY[tr.p]) return;
+  const p = PAT[tr.p], c = cumOf(p);
+  PASSBY[tr.p].forEach(({ n, q, j }) => {
+    if (!tr.stops.some((x) => x.k === j && !x.v)) return;            // 이 버스가 실제로 그 정류장까지 가는 경우만
+    const i = tr.stops.findIndex((x) => rOf(p, x) > q); if (i <= 0) return;
+    const A = tr.stops[i - 1], B = tr.stops[i], da = c[rOf(p, A)], db = c[rOf(p, B)];
+    let tm = db > da ? A.tm + (B.tm - A.tm) * (c[q] - da) / (db - da) : A.tm;
+    tm = Math.min(Math.max(tm, A.tm + 0.05), B.tm - 0.05);
+    tr.stops.splice(i, 0, { n, tm, k: A.k, r: q, ll: p.stops[j].ll, v: true }); PASSCOUNT++;
+  });
+});
 const AT = {};  // 정류장 이름 → [[trip, 정류장순번]]
 TRIPS.forEach((tr) => { if (!tr.x) tr.stops.forEach((s, k) => (AT[s.n] = AT[s.n] || []).push([tr, k])); });   // x: 다른 버스와 같은 버스라 길찾기에서 제외
 
@@ -1359,11 +1389,12 @@ function renderDetail(r) {
   r.legs.forEach((l, n) => {
     const s1 = l.tr.stops[l.a], s2 = l.tr.stops[l.b], c = typeColor(l.tr.k);
     const mids = l.tr.stops.slice(l.a + 1, l.b);
-    row(!r.walk0 && n === 0 ? "start" : "", fmt(s1.tm), c, c, `<b>${pretty(s1.n)} 승차</b>
+    const opp = (x) => x.v ? `<div class="sub">버스가 반대 방향으로 지나가는 곳입니다. 길 건너편에서 손을 들거나 기사님께 미리 말씀해 주십시오.</div>` : "";
+    row(!r.walk0 && n === 0 ? "start" : "", fmt(s1.tm), c, c, `<b>${pretty(s1.n)} 승차</b>${opp(s1)}
       <div class="sub"><span class="tg" style="background:${c};color:#fff">${legName(l)}</span> ${legDesc(l)}</div>
       ${mids.length ? `<details><summary>지나는 정류장 ${mids.length}곳</summary><ul>${mids.map((x) => `<li>${fmt(x.tm)} ${pretty(x.n)}</li>`).join("")}</ul></details>` : ""}`);
     const last = n === nb - 1, nx = r.legs[n + 1];
-    if (last && !r.walk1) row("end", fmt(s2.tm), c, "", `<b>${pretty(s2.n)} 하차 · 도착</b>`);
+    if (last && !r.walk1) row("end", fmt(s2.tm), c, "", `<b>${pretty(s2.n)} 하차 · 도착</b>${opp(s2)}`);
     else if (last) row("", fmt(s2.tm), c, "dot", `<b>${pretty(s2.n)} 하차</b><div class="sub">${pretty(r.D)}까지 걸어서 약 ${r.walk1.min}분</div>`);
     else {
       const gap = Math.round(nx.tr.stops[nx.a].tm - s2.tm);
@@ -1667,7 +1698,7 @@ function stopDot(ll, name, color) {   // 경로 위 정류장: 묶지 않고 하
     .on("click", () => openStopPop(name)));
 }
 
-const llAt = (tr, j) => tr.ic ? STOPS[tr.stops[j].n] : PAT[tr.p].stops[tr.stops[j].k].ll;
+const llAt = (tr, j) => tr.ic ? STOPS[tr.stops[j].n] : (tr.stops[j].ll || PAT[tr.p].stops[tr.stops[j].k].ll);
 // 시외버스 구간 그리기: 장수↔장계는 직행 도로선(실선), 나머지는 정류장끼리 직선 점선 (대략 표시)
 function icPieces(names) {
   const out = [];
@@ -1722,11 +1753,11 @@ function drawMap() {
         return;
       }
       const p = PAT[l.tr.p];
-      const ra = p.stops[l.tr.stops[l.a].k].r, rb = p.stops[l.tr.stops[l.b].k].r;
+      const ra = rOf(p, l.tr.stops[l.a]), rb = rOf(p, l.tr.stops[l.b]);
       // 정류장 핀과 선이 떨어져 보이지 않도록 양 끝을 정류장 위치로 이어 줌
-      const pts = [p.stops[l.tr.stops[l.a].k].ll, ...p.road.slice(ra, rb + 1), p.stops[l.tr.stops[l.b].k].ll];
+      const pts = [llAt(l.tr, l.a), ...p.road.slice(ra, rb + 1), llAt(l.tr, l.b)];
       line(pts, color, 6); arrows(pts, color); bounds.push(...pts);
-      for (let k = l.a + 1; k < l.b; k++) stopDot(p.stops[l.tr.stops[k].k].ll, l.tr.stops[k].n, color);
+      for (let k = l.a + 1; k < l.b; k++) if (!l.tr.stops[k].v) stopDot(llAt(l.tr, k), l.tr.stops[k].n, color);
     });
     const f = current.legs[0], z = current.legs[current.legs.length - 1];
     const walkLine = (a, b) => { add(L.polyline([a, b], { color: "#6b7280", weight: 4, dashArray: "2 8", lineCap: "round" })); bounds.push(a, b); };
